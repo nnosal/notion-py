@@ -1,6 +1,8 @@
+import uuid
 from .logger import logger
 from .maps import property_map, field_map
 from .records import Record
+from .utils import now
 
 
 class Space(Record):
@@ -49,3 +51,85 @@ class Space(Record):
         page = self._client.get_block(page_id)
         page.title = title
         return page
+
+    def add_member(self, email, role="editor", membership_type="owner"):
+        """
+        Add a member to the space.
+        role: "editor", "read_only"
+        membership_type: "owner" (admin), "member" (if supported by plan)
+        """
+        # Step 1: Create email user / get ID
+        user_response = self._client.post(
+            "createEmailUser",
+            {
+                "email": email,
+                "preferredLocale": "en-US",
+                "preferredLocaleOrigin": "inferred_from_inviter",
+            },
+        ).json()
+        invitee_id = user_response["userId"]
+        inviter_id = self._client.current_user.id
+        space_id = self.id
+        invite_id = str(uuid.uuid4())
+
+        # Step 2: Build operations
+        operations = [
+            # Create invite
+            {
+                "pointer": {"table": "invite", "id": invite_id, "spaceId": space_id},
+                "path": [],
+                "command": "update",
+                "args": {
+                    "id": invite_id,
+                    "version": 1,
+                    "space_id": space_id,
+                    "target_id": space_id,
+                    "target_table": "space",
+                    "inviter_id": inviter_id,
+                    "inviter_table": "notion_user",
+                    "invitee_id": invitee_id,
+                    "invitee_table_or_group": "notion_user",
+                    "message": "",
+                    "created_time": now(),
+                    "attributes": {
+                        "permission": {
+                            "type": "user_permission",
+                            "role": role,
+                            "user_id": invitee_id,
+                            "invite_id": invite_id,
+                        },
+                        "origin_type": "space_switcher_invite_button",
+                    },
+                },
+            },
+            # Add to space_user
+            {
+                "pointer": {
+                    "table": "space_user",
+                    "id": f"{invitee_id}|{space_id}",
+                    "spaceId": space_id,
+                },
+                "path": [],
+                "command": "set",
+                "args": {
+                    "id": f"{invitee_id}|{space_id}",
+                    "user_id": invitee_id,
+                    "space_id": space_id,
+                    "membership_type": membership_type,
+                    "version": 1,
+                },
+            },
+        ]
+
+        # Step 3: Save transaction
+        transaction = {
+            "id": str(uuid.uuid4()),
+            "debug": {"userAction": "permissionsActions.saveSpaceActors"},
+            "operations": operations,
+        }
+
+        self._client.post(
+            "saveTransactionsMain",
+            {"requestId": str(uuid.uuid4()), "transactions": [transaction]},
+        )
+        return invitee_id

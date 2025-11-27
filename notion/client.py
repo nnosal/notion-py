@@ -7,7 +7,7 @@ from requests import Session, HTTPError
 from requests.cookies import cookiejar_from_dict
 from urllib.parse import urljoin
 from requests.adapters import HTTPAdapter
-from requests.packages.urllib3.util.retry import Retry
+from urllib3.util.retry import Retry
 from getpass import getpass
 
 from .block import Block, BLOCK_TYPES
