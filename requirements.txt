@@ -5,3 +5,4 @@ tzlocal
 python-slugify
 dictdiffer
 cached-property
+urllib3>=1.26.16
